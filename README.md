@@ -1,0 +1,53 @@
+# gaggle
+
+A small, curated collection of agents, skills, and utilities for [goose](https://github.com/block/goose) and compatible harnesses. A gaggle of geese, basically.
+
+No installer, no registry, no build step. Clone it, read the files, copy what you want.
+
+## What's here
+
+| Item | Type | What it does |
+|------|------|--------------|
+| [example-agent](agents/example-agent.md) | agent | Template — replace with the first real agent |
+| [example-skill](skills/example-skill/SKILL.md) | skill | Template — replace with the first real skill |
+
+## Install
+
+Clone and inspect first — don't pipe anything to your shell:
+
+```sh
+git clone https://github.com/<you>/gaggle.git
+```
+
+Then copy (or symlink) what you want:
+
+- **Agents** → `~/.agents/agents/` (Berd) or wherever your harness loads Agent Markdown from
+- **Skills** → `~/.config/goose/skills/<skill-name>/` (goose) — copy the whole folder
+
+Paths vary by client and version; check your harness docs if these don't match.
+
+## What to expect from every item
+
+Each agent and skill declares, up front:
+
+- what it does and when **not** to use it
+- required tools or environment
+- when it was last tested, and against what
+- any destructive, network, credential, or filesystem behavior
+
+Plus at least one concrete example of an invocation and its expected outcome. If an item doesn't tell you these things, it's a bug — file an issue.
+
+## Contributing
+
+Keep it small. Submissions should be:
+
+1. Narrowly scoped — one job, done well
+2. Manually tested — say how and when
+3. Self-contained — no secrets, no machine-specific paths, dependencies declared explicitly
+4. Documented per the contract above, with a working example
+
+Open a PR. If it's useful and meets the bar, it's in.
+
+## License
+
+[MIT](LICENSE)
