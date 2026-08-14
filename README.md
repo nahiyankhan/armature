@@ -8,7 +8,7 @@ No installer, no registry, no build step. Clone it, read the files, copy what yo
 
 | Item | Type | What it does |
 |------|------|--------------|
-| [example-agent](agents/example-agent.md) | agent | Template — replace with the first real agent |
+| [slopaganda-panda](agents/slopaganda-panda.md) | agent | Read-only maintainability auditor — detects terminology drift, duplicated responsibility, dead paths, weak tests, and doc mismatch; delivers an evidence-based Slop Report |
 | [example-skill](skills/example-skill/SKILL.md) | skill | Template — replace with the first real skill |
 
 ## Install
