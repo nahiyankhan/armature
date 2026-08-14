@@ -1,6 +1,6 @@
 # armature
 
-The structural frame the work gets built on. A small, curated collection of agents, skills, and utilities for [goose](https://github.com/block/goose) and compatible harnesses.
+The structural frame the work gets built on. A small, curated collection of agents, skills, and utilities for AI coding agents and compatible harnesses.
 
 No installer, no registry, no build step. Clone it, read the files, copy what you want.
 
@@ -9,7 +9,6 @@ No installer, no registry, no build step. Clone it, read the files, copy what yo
 | Item | Type | What it does |
 |------|------|--------------|
 | [slopaganda-panda](agents/slopaganda-panda.md) | agent | Read-only maintainability auditor — detects terminology drift, duplicated responsibility, dead paths, weak tests, and doc mismatch; delivers an evidence-based Slop Report |
-| [example-skill](skills/example-skill/SKILL.md) | skill | Template — replace with the first real skill |
 
 ## Install
 
@@ -21,10 +20,10 @@ git clone https://github.com/<you>/armature.git
 
 Then copy (or symlink) what you want:
 
-- **Agents** → `~/.agents/agents/` (Berd) or wherever your harness loads Agent Markdown from
-- **Skills** → `~/.config/goose/skills/<skill-name>/` (goose) — copy the whole folder
+- **Agents** → wherever your harness loads Agent Markdown from (e.g. `~/.agents/agents/`)
+- **Skills** → your harness's skills directory — copy the whole folder
 
-Paths vary by client and version; check your harness docs if these don't match.
+Paths vary by client and version; check your harness docs.
 
 ## What to expect from every item
 

@@ -14,7 +14,7 @@ description: >
   refactors, or installs dependencies. Pair it with an implementation agent.
 - Requires: read access to the target codebase; shell tools for searching
   (rg, tree, etc.). No credentials, no network.
-- Tested: 2026-08-13 with goose / Berd.
+- Tested: 2026-08-13.
 - Behavior notes: read-only by design. Runs builds or tests only with
   explicit user permission. Redacts any secrets it encounters.
 
