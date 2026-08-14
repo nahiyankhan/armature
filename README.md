@@ -9,6 +9,7 @@ No installer, no registry, no build step. Clone it, read the files, copy what yo
 | Item | Type | What it does |
 |------|------|--------------|
 | [slopaganda-panda](agents/slopaganda-panda.md) | agent | Read-only maintainability auditor — detects terminology drift, duplicated responsibility, dead paths, weak tests, and doc mismatch; delivers an evidence-based Slop Report |
+| [vector-vandal](agents/vector-vandal.md) | agent | Design engineer obsessed with output fidelity — builds and reviews UI from the rendered artifact backward, and breaks design-system orthodoxy when convention produces mediocre output |
 
 ## Install
 
