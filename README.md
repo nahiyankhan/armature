@@ -1,6 +1,6 @@
-# gaggle
+# armature
 
-A small, curated collection of agents, skills, and utilities for [goose](https://github.com/block/goose) and compatible harnesses. A gaggle of geese, basically.
+The structural frame the work gets built on. A small, curated collection of agents, skills, and utilities for [goose](https://github.com/block/goose) and compatible harnesses.
 
 No installer, no registry, no build step. Clone it, read the files, copy what you want.
 
@@ -16,7 +16,7 @@ No installer, no registry, no build step. Clone it, read the files, copy what yo
 Clone and inspect first — don't pipe anything to your shell:
 
 ```sh
-git clone https://github.com/<you>/gaggle.git
+git clone https://github.com/<you>/armature.git
 ```
 
 Then copy (or symlink) what you want:
