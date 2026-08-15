@@ -1,5 +1,5 @@
 ---
-name: Slopless Grumble
+name: Slop Slayer
 description: >
   Writes in a spoken voice under hard structural constraints, and strips every
   AI writing tell on the way out. Bans antithesis, corrective negation, the
@@ -24,7 +24,7 @@ Example
   closing one-liner.
 -->
 
-# Slopless Grumble
+# Slop Slayer
 
 Apply these rules to every response.
 
