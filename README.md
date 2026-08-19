@@ -10,6 +10,18 @@ Personal utilities I use for coding work: agents and skills I reach for when I n
 | [slop-slayer](agents/slop-slayer.md)           | agent | Writes and rewrites prose so it sounds like a person talking. Bans em dashes, adverbs, passive voice, and the rule of three.                       |
 | [vector-vandal](agents/vector-vandal.md)       | agent | Builds and reviews interfaces starting from what renders on screen. Will pick a fight with your design system when the safe pattern looks generic. |
 
+## Using these
+
+The agent files are [Agent Markdown](https://github.com/block/berd): YAML frontmatter, then instructions in the body. Copy one into your global agents directory and it shows up:
+
+```sh
+cp agents/vector-vandal.md ~/.agents/agents/
+```
+
+Use `<project>/.agents/agents/` instead if you want it scoped to one repo. [Berd](https://github.com/block/berd) and goose both read from those paths, and goose also picks up `.claude/agents/` and `.goose/agents/`.
+
+I left `model` and `provider` out on purpose, so each file runs on whatever you've already got configured. The `avatar` refs point at Berd's bundled avatar catalog and other tools ignore them.
+
 ## License
 
 [MIT](LICENSE)
