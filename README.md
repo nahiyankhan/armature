@@ -4,11 +4,24 @@ Personal utilities I use for coding work: agents and skills I reach for when I n
 
 ## What's here
 
-| Item                                           | Type  | What it does                                                                                                                                       |
-| ---------------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [slopaganda-panda](agents/slopaganda-panda.md) | agent | Audits a codebase for maintainability risk and writes up what it finds, with file and line evidence. Read-only by design.                          |
-| [slop-slayer](agents/slop-slayer.md)           | agent | Writes and rewrites prose so it sounds like a person talking. Bans em dashes, adverbs, passive voice, and the rule of three.                       |
-| [vector-vandal](agents/vector-vandal.md)       | agent | Builds and reviews interfaces starting from what renders on screen. Will pick a fight with your design system when the safe pattern looks generic. |
+| Item                                                       | Type  | What it does                                                                                                                                              |
+| ---------------------------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [slopaganda-panda](agents/slopaganda-panda.md)             | agent | Audits a codebase for maintainability risk and writes up what it finds, with file and line evidence. Read-only by design.                                 |
+| [slopaganda-panda-tsx](agents/slopaganda-panda-tsx.md)     | agent | Audits TypeScript/TSX-focused code with panda-style maintainability review plus deterministic typecheck, lint, Biome, ast-grep, Knip, fallow, Deno tooling, and configured Stryker evidence. |
+| [slop-slayer](agents/slop-slayer.md)                       | agent | Writes and rewrites prose so it sounds like a person talking. Bans em dashes, adverbs, passive voice, and the rule of three.                              |
+| [vector-vandal](agents/vector-vandal.md)                   | agent | Builds and reviews interfaces starting from what renders on screen. Will pick a fight with your design system when the safe pattern looks generic.        |
+
+## CLI helpers
+
+`bin/slopaganda-panda lint` runs the read-only deterministic preflight for Slopaganda Panda TSX. Put `bin` on your `PATH` or call it directly from this repo:
+
+```sh
+bin/slopaganda-panda lint --scope changed
+bin/slopaganda-panda lint --scope repo
+bin/slopaganda-panda lint src/components/Checkout.tsx
+```
+
+It discovers repo-local typecheck, lint, Deno lint/check/fmt, Biome, ast-grep, Knip, fallow, and configured Stryker commands, runs only non-fixing checks, and prints agent-ready output. If TypeScript/TSX lint coverage or mutation-test setup is missing, it prints setup blockers so the agent can stop and ask what to configure instead of guessing.
 
 ## Using these
 
