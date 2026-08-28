@@ -1,0 +1,456 @@
+#!/usr/bin/env bash
+set -u
+set -o pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: slopaganda-panda-tsx-lint [target] [--scope repo|changed|path] [--include-stryker]
+
+Runs a read-only TSX lint/audit preflight for Slopaganda Panda TSX.
+
+Arguments:
+  target              Path to audit when --scope path is used. Defaults to .
+
+Options:
+  --scope repo        Run available checks against the repository root.
+  --scope changed     Run changed-file probes and repo-safe checks.
+  --scope path        Run available path-scoped checks against target.
+  --include-stryker   Run configured Stryker command when one exists.
+  -h, --help          Show this help.
+
+The command never installs dependencies, runs autofix, or writes repo files.
+USAGE
+}
+
+target="."
+scope="auto"
+include_stryker=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --scope)
+      scope="${2:-}"
+      shift 2
+      ;;
+    --include-stryker)
+      include_stryker=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      target="$1"
+      if [[ "$scope" == "auto" ]]; then
+        scope="path"
+      fi
+      shift
+      ;;
+  esac
+done
+
+if [[ "$scope" != "auto" && "$scope" != "repo" && "$scope" != "changed" && "$scope" != "path" ]]; then
+  echo "Invalid scope: $scope" >&2
+  exit 2
+fi
+
+repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+cd "$repo_root" || exit 2
+
+if [[ "$scope" == "auto" ]]; then
+  if git diff --quiet --ignore-submodules -- . 2>/dev/null && git diff --cached --quiet --ignore-submodules -- . 2>/dev/null; then
+    scope="repo"
+  else
+    scope="changed"
+  fi
+fi
+
+have() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+local_bin() {
+  if [[ -x "node_modules/.bin/$1" ]]; then
+    printf './node_modules/.bin/%s\n' "$1"
+  elif have "$1"; then
+    printf '%s\n' "$1"
+  else
+    return 1
+  fi
+}
+
+pm_run() {
+  if [[ -f pnpm-lock.yaml ]] && have pnpm; then
+    printf 'pnpm run %s\n' "$1"
+  elif [[ -f yarn.lock ]] && have yarn; then
+    printf 'yarn %s\n' "$1"
+  elif [[ -f bun.lockb || -f bun.lock ]] && have bun; then
+    printf 'bun run %s\n' "$1"
+  elif [[ -f package-lock.json || -f npm-shrinkwrap.json || -f package.json ]] && have npm; then
+    printf 'npm run %s --\n' "$1"
+  else
+    return 1
+  fi
+}
+
+script_body() {
+  local name="$1"
+  [[ -f package.json ]] || return 1
+  node -e '
+    const fs = require("fs");
+    const name = process.argv[1];
+    const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+    const value = pkg.scripts && pkg.scripts[name];
+    if (!value) process.exit(1);
+    process.stdout.write(value);
+  ' "$name" 2>/dev/null
+}
+
+has_script() {
+  script_body "$1" >/dev/null
+}
+
+safe_script() {
+  local body="$1"
+  ! grep -Eq '(^|[[:space:]])(--fix|--write|--init|init|install|add|update|upgrade|generate|migrate|repair)([[:space:]]|$)' <<<"$body"
+}
+
+run_section() {
+  local title="$1"
+  shift
+  local cmd="$*"
+
+  printf '\n## %s\n' "$title"
+  printf '$ %s\n\n' "$cmd"
+
+  bash -lc "$cmd"
+  local status=$?
+  printf '\n[exit:%s]\n' "$status"
+  if [[ "$status" -ne 0 ]]; then
+    failures=$((failures + 1))
+  fi
+}
+
+changed_files() {
+  {
+    git diff --name-only --diff-filter=ACMR -- .
+    git diff --cached --name-only --diff-filter=ACMR -- .
+  } 2>/dev/null | sort -u
+}
+
+tsx_changed_files() {
+  changed_files | grep -E '\.(ts|tsx|js|jsx)$' || true
+}
+
+scope_arg() {
+  case "$scope" in
+    repo)
+      printf '.\n'
+      ;;
+    path)
+      printf '%q\n' "$target"
+      ;;
+    changed)
+      printf '.\n'
+      ;;
+  esac
+}
+
+probe_paths=()
+if [[ "$scope" == "changed" ]]; then
+  while IFS= read -r file; do
+    [[ -n "$file" ]] && probe_paths+=("$file")
+  done < <(tsx_changed_files)
+elif [[ "$scope" == "path" ]]; then
+  probe_paths=("$target")
+else
+  probe_paths=(".")
+fi
+
+failures=0
+setup_blockers=()
+setup_warnings=()
+
+cat <<HEADER
+# Slopaganda Panda TSX Lint
+
+- repo: $repo_root
+- scope: $scope
+- target: $target
+- stryker: $([[ "$include_stryker" -eq 1 ]] && echo "enabled when configured" || echo "skipped by default")
+
+HEADER
+
+if [[ ! -f package.json && ! -f deno.json && ! -f deno.jsonc ]]; then
+  setup_blockers+=("No package.json, deno.json, or deno.jsonc found. Cannot discover repo-local TypeScript, lint, Knip, Stryker, or framework scripts.")
+fi
+
+has_lint_stack=0
+has_tsx_lint_signal=0
+has_dead_surface_tool=0
+has_deno_project=0
+
+if [[ -f deno.json || -f deno.jsonc ]]; then
+  has_deno_project=1
+fi
+
+if has_script lint; then
+  has_lint_stack=1
+  lint_body_for_setup="$(script_body lint)"
+  if grep -Eiq 'eslint|biome|oxlint|next lint|react|jsx-a11y|typescript-eslint|ast-grep|sg scan|deno lint' <<<"$lint_body_for_setup"; then
+    has_tsx_lint_signal=1
+  fi
+fi
+
+if [[ -f biome.json || -f biome.jsonc ]]; then
+  has_lint_stack=1
+fi
+
+if [[ -f eslint.config.js || -f eslint.config.mjs || -f eslint.config.cjs || -f .eslintrc || -f .eslintrc.js || -f .eslintrc.cjs || -f .eslintrc.json || -f .oxlintrc.json ]]; then
+  has_lint_stack=1
+  has_tsx_lint_signal=1
+fi
+
+if [[ -f sgconfig.yml || -f sgconfig.yaml || -f ast-grep.yml || -f ast-grep.yaml ]]; then
+  has_lint_stack=1
+  has_tsx_lint_signal=1
+fi
+
+if [[ "$has_deno_project" -eq 1 ]] && have deno; then
+  has_lint_stack=1
+  has_tsx_lint_signal=1
+fi
+
+if [[ -f knip.json || -f knip.jsonc || -f knip.ts || -f knip.js || -f knip.config.ts || -f knip.config.js ]]; then
+  has_dead_surface_tool=1
+fi
+
+if [[ -f package.json ]] && node -e '
+  const fs = require("fs");
+  const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies };
+  const names = Object.keys(deps);
+  process.exit(names.some((name) => /(^|\/)(biome|eslint|oxlint|ast-grep|knip|fallow)$/.test(name) || name === "@ast-grep/cli") ? 0 : 1);
+' 2>/dev/null; then
+  has_lint_stack=1
+fi
+
+if local_bin knip >/dev/null 2>&1 || local_bin fallow >/dev/null 2>&1; then
+  has_dead_surface_tool=1
+fi
+
+if [[ "$has_lint_stack" -eq 0 ]]; then
+  setup_blockers+=("No repo lint stack found. Add or identify a non-fixing lint command covering TS/TSX before treating this audit as deterministic.")
+elif [[ "$has_tsx_lint_signal" -eq 0 ]]; then
+  setup_warnings+=("Lint stack found, but TypeScript/TSX-specific rule coverage is unclear. Agent should ask whether runtime-appropriate TS safety, JSX, framework, accessibility, and boundary rules are configured.")
+fi
+
+if [[ "$has_dead_surface_tool" -eq 0 ]]; then
+  setup_warnings+=("No Knip or fallow setup found. Dead files, unused exports, and unused dependencies will rely on weaker manual inspection.")
+fi
+
+if [[ -f tsconfig.json ]]; then
+  if ! has_script typecheck && ! local_bin tsc >/dev/null 2>&1; then
+    setup_blockers+=("tsconfig.json exists, but no typecheck script or local/global tsc command was found. Agent should ask how to run the repo typecheck.")
+  fi
+elif [[ "$has_deno_project" -eq 1 ]]; then
+  if ! have deno; then
+    setup_blockers+=("Deno config exists, but the deno binary was not found. Agent should ask how to run Deno lint/typecheck in this environment.")
+  elif [[ "$scope" == "repo" ]]; then
+    setup_warnings+=("Deno project found. Repo-wide typecheck may need explicit entrypoints or a repo task; agent should verify whether deno check should run on an entry file, changed files, or a task.")
+  fi
+elif [[ -f package.json ]]; then
+  setup_warnings+=("No typecheck script or root tsconfig.json found. Agent should verify whether TypeScript files are checked through a framework or workspace-specific command.")
+fi
+
+if [[ "$include_stryker" -eq 1 ]]; then
+  has_stryker_config=0
+  has_stryker_adapter=0
+  if has_script stryker || [[ -f stryker.conf.js || -f stryker.conf.json || -f stryker.config.js || -f stryker.config.mjs || -f stryker.config.json ]]; then
+    has_stryker_config=1
+  fi
+  if [[ -f package.json ]] && node -e '
+    const fs = require("fs");
+    const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies };
+    const names = Object.keys(deps);
+    process.exit(names.some((name) => name.startsWith("@stryker-mutator/") && name !== "@stryker-mutator/core") ? 0 : 1);
+  ' 2>/dev/null; then
+    has_stryker_adapter=1
+  fi
+  if [[ "$has_stryker_config" -eq 0 ]]; then
+    setup_blockers+=("Stryker requested, but no Stryker script or config found. Agent should stop and ask the user which mutation-test setup/adapter to use.")
+  elif [[ "$has_stryker_adapter" -eq 0 ]]; then
+    setup_blockers+=("Stryker requested, but no Stryker adapter package was detected. Agent should stop and ask the user which runner adapter is appropriate, such as Vitest, Jest, Mocha, or another project-specific adapter.")
+  elif ! has_script stryker && ! local_bin stryker >/dev/null 2>&1; then
+    setup_blockers+=("Stryker requested, but no stryker binary was found. Agent should ask how Stryker is invoked in this repository.")
+  fi
+fi
+
+echo "## Setup blockers"
+if [[ "${#setup_blockers[@]}" -eq 0 ]]; then
+  echo "None."
+else
+  printf '%s\n' "${setup_blockers[@]}" | sed 's/^/- /'
+fi
+
+echo
+echo "## Setup warnings"
+if [[ "${#setup_warnings[@]}" -eq 0 ]]; then
+  echo "None."
+else
+  printf '%s\n' "${setup_warnings[@]}" | sed 's/^/- /'
+fi
+
+if [[ "$scope" == "changed" ]]; then
+  echo "## Changed TSX/TypeScript files"
+  if [[ "${#probe_paths[@]}" -eq 0 ]]; then
+    echo "No changed TSX/TypeScript files found."
+  else
+    printf '%s\n' "${probe_paths[@]}" | sed 's/^/- /'
+  fi
+fi
+
+echo
+echo "## Built-in TSX risk probes"
+if [[ "${#probe_paths[@]}" -eq 0 ]]; then
+  echo "No TSX/TypeScript files found for textual probes."
+else
+  echo "### Suppressions and ignores"
+  rg -n --glob '*.{ts,tsx,js,jsx}' -e '@ts-ignore|@ts-expect-error|@ts-nocheck|eslint-disable|biome-ignore|oxlint-disable|fallow-ignore|knip' "${probe_paths[@]}" || true
+  echo
+  echo "### Type escape hatches"
+  rg -n --glob '*.{ts,tsx}' -e 'as any|: any|<any>| as unknown as |!\.' "${probe_paths[@]}" || true
+  echo
+  echo "### React hook dependency suppressions"
+  rg -n --glob '*.{ts,tsx,js,jsx}' -e 'exhaustive-deps|useEffect\(|useMemo\(|useCallback\(' "${probe_paths[@]}" || true
+  echo
+  echo "### Suspicious list keys"
+  rg -n --glob '*.{tsx,jsx}' -e 'key=\{(index|i|idx)\}' "${probe_paths[@]}" || true
+fi
+
+if has_script typecheck; then
+  body="$(script_body typecheck)"
+  if safe_script "$body"; then
+    run_section "Typecheck" "$(pm_run typecheck)"
+  else
+    echo
+    echo "## Typecheck"
+    echo "Skipped unsafe-looking script: $body"
+  fi
+elif [[ -f tsconfig.json ]]; then
+  tsc_bin="$(local_bin tsc || true)"
+  if [[ -n "$tsc_bin" ]]; then
+    run_section "Typecheck" "$tsc_bin --noEmit"
+  fi
+elif [[ "$has_deno_project" -eq 1 && "$scope" != "repo" ]] && have deno && [[ "${#probe_paths[@]}" -gt 0 ]]; then
+  quoted_files=()
+  for file in "${probe_paths[@]}"; do
+    quoted_files+=("$(printf '%q' "$file")")
+  done
+  run_section "Deno check" "deno check ${quoted_files[*]}"
+fi
+
+if has_script lint; then
+  body="$(script_body lint)"
+  if safe_script "$body"; then
+    run_section "Repo lint" "$(pm_run lint)"
+  else
+    echo
+    echo "## Repo lint"
+    echo "Skipped unsafe-looking script: $body"
+  fi
+fi
+
+if [[ "$has_deno_project" -eq 1 ]] && have deno; then
+  if [[ "$scope" == "path" ]]; then
+    run_section "Deno lint" "deno lint $(scope_arg)"
+    run_section "Deno fmt check" "deno fmt --check $(scope_arg)"
+  elif [[ "$scope" == "changed" && "${#probe_paths[@]}" -gt 0 ]]; then
+    quoted_files=()
+    for file in "${probe_paths[@]}"; do
+      quoted_files+=("$(printf '%q' "$file")")
+    done
+    run_section "Deno lint" "deno lint ${quoted_files[*]}"
+    run_section "Deno fmt check" "deno fmt --check ${quoted_files[*]}"
+  else
+    run_section "Deno lint" "deno lint"
+    run_section "Deno fmt check" "deno fmt --check"
+  fi
+fi
+
+biome_bin="$(local_bin biome || true)"
+if [[ -n "$biome_bin" ]]; then
+  run_section "Biome" "$biome_bin check --diagnostic-level=warn $(scope_arg)"
+fi
+
+knip_bin="$(local_bin knip || true)"
+if [[ -n "$knip_bin" ]]; then
+  if [[ "$scope" == "path" ]]; then
+    run_section "Knip" "$knip_bin --files --exports --dependencies --include-entry-exports $(scope_arg)"
+  else
+    run_section "Knip" "$knip_bin --include-entry-exports"
+  fi
+fi
+
+fallow_bin="$(local_bin fallow || true)"
+if [[ -n "$fallow_bin" ]]; then
+  run_section "Fallow" "$fallow_bin"
+fi
+
+sg_bin="$(local_bin sg || local_bin ast-grep || true)"
+if [[ -n "$sg_bin" ]]; then
+  if [[ -f sgconfig.yml || -f sgconfig.yaml || -f ast-grep.yml || -f ast-grep.yaml ]]; then
+    run_section "ast-grep" "$sg_bin scan $(scope_arg)"
+  else
+    echo
+    echo "## ast-grep"
+    echo "Installed, but no repo config found. Built-in textual probes above stand in for the TSX starter lint."
+  fi
+fi
+
+if [[ "$include_stryker" -eq 1 ]]; then
+  if has_script stryker; then
+    body="$(script_body stryker)"
+    if safe_script "$body"; then
+      run_section "Stryker" "$(pm_run stryker)"
+    else
+      echo
+      echo "## Stryker"
+      echo "Skipped unsafe-looking script: $body"
+    fi
+  elif [[ -f stryker.conf.js || -f stryker.conf.json || -f stryker.config.js || -f stryker.config.mjs || -f stryker.config.json ]]; then
+    stryker_bin="$(local_bin stryker || true)"
+    if [[ -n "$stryker_bin" ]]; then
+      run_section "Stryker" "$stryker_bin run"
+    else
+      echo
+      echo "## Stryker"
+      echo "Setup blocker: Stryker config exists, but no stryker binary was found."
+    fi
+  else
+    echo
+    echo "## Stryker"
+    echo "Setup blocker: no configured Stryker script or config found."
+  fi
+fi
+
+cat <<FOOTER
+
+# Summary
+
+- failing deterministic sections: $failures
+- setup blockers: ${#setup_blockers[@]}
+- setup warnings: ${#setup_warnings[@]}
+- note: built-in probes are leads, not findings; Slopaganda Panda TSX must confirm context before scoring them.
+FOOTER
+
+if [[ "$failures" -gt 0 || "${#setup_blockers[@]}" -gt 0 ]]; then
+  exit 1
+fi
